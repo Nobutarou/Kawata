@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch URLs for changes and notify via Mailtrap
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=kawata
+Group=kawata
+# kawata のホームやスクリプトがあるディレクトリ
+WorkingDirectory=/opt/kawata
+ExecStart=/opt/kawata/kawata

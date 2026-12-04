@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -u
+
+# 個別設定
+LIST_FILE="urllist.txt"
+WORK_DIR="./watch_data"
+MAILTRAPIO_API_TOKEN="xxxxxxxx"
+MAILTRAPIO_FROM="hoge@ho.ge"
+MAILTRAPIO_TO="hoge@ho.ge"
+
+mkdir -p "$WORK_DIR"
+
+# 空行や # から始まるコメント行を無視して1行ずつ読む
+while IFS= read -r url || [ -n "$url" ]; do
+  url="${url%%#*}"
+  url="$(echo "$url" | xargs)"
+  [ -z "$url" ] && continue
+
+  # URLごとに衝突しないファイル名を作る(SHA-256の先頭12文字を使う）
+  key="$(printf '%s' "$url" | sha256sum | awk '{print $1}' | cut -c1-12)"
+  cur_file="${WORK_DIR}/${key}.html"
+  bak_file="${WORK_DIR}/${key}.html.bak"
+  new_file="${WORK_DIR}/${key}.html.new"
+
+  # 1. 前回のファイルがあれば .html.bak に退避する
+  if [ -f "$cur_file" ]; then
+    cp -f "$cur_file" "$bak_file"
+  fi
+
+  # 最新のHTMLを取得する (失敗したら次のURLへスキップ）
+  if ! curl -fsSL --max-time 30 "$url" -o "$new_file"; then
+    echo "取得失敗: $url" >&2
+    rm -f "$new_file"
+    continue
+  fi
+
+  mv -f "$new_file" "$cur_file"
+
+  # 2. 前回（.bak）と今回（現在のファイル）を diff する
+  if [ -f "$bak_file" ]; then
+    diff_output="$(diff -u "$bak_file" "$cur_file")"
+    diff_status=$?
+
+    # diff の終了コード: 0=差分なし, 1=差分あり, 2以上=エラー
+    if [ "$diff_status" -eq 1 ]; then
+      echo "変化あり: $url"
+      # 3. ここで mailtrap.io の curl を呼ぶ
+      # 必要なら "$diff_output" も本文やログに含められる
+      curl --location --request POST \
+        'https://send.api.mailtrap.io/api/send' \
+        --header "Authorization: Bearer ${MAILTRAPIO_API_TOKEN}" \
+        --header 'Content-Type: application/json' \
+        --data-raw '{"from":{"email":"${MAILTRAPIO_FROM}"},"to":[{"email":"${MAILTRAPIO_TO}"}],"subject":"変わた!","text":"変わた: $url"}'
+    elif [ "$diff_status" -ge 2 ]; then
+      echo "diffエラー: $url" >&2
+    fi
+  else
+    # 初回実行時は比較対象がないのでベースライン作成だけにする
+    echo "初回保存: $url"
+  fi
+
+done < "$LIST_FILE"

@@ -1,0 +1,12 @@
+[Unit]
+Description=Run kawata URL watcher periodically
+
+[Timer]
+# 起動から5分後に1回実行し、その後は1時間ごとに動かす例
+OnBootSec=5min
+OnUnitActiveSec=1h
+# もしマシンがスリープ等で止まっていて予定時刻を過ぎても、復帰後に実行する設定
+Persistent=true
+
+[Install]
+WantedBy=timers.target
